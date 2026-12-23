@@ -21,9 +21,9 @@ exports.register = async (req, res) => {
     const { name, email, password, role } = req.body;
     const cleanEmail = (email || '').trim().toLowerCase();
 
-    // 1. Check if user already exists
-    let user = await User.findOne({ email: cleanEmail });
-    if (user) {
+    // 1. Fast lean check if user already exists
+    const existing = await User.findOne({ email: cleanEmail }).select('_id').lean();
+    if (existing) {
       return res.status(400).json({ message: 'User already exists with this email' });
     }
 
@@ -32,7 +32,7 @@ exports.register = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, salt);
 
     // 3. Create and save the new user
-    user = new User({
+    const user = new User({
       name: (name || '').trim(),
       email: cleanEmail,
       password: hashedPassword,
@@ -68,8 +68,10 @@ exports.login = async (req, res) => {
     const { email, password } = req.body;
     const cleanEmail = (email || '').trim().toLowerCase();
 
-    // 1. Check if user exists
-    let user = await User.findOne({ email: cleanEmail });
+    // 1. Fast lean lookup of only needed auth fields
+    const user = await User.findOne({ email: cleanEmail })
+      .select('name email password role')
+      .lean();
     if (!user) {
       return res.status(400).json({ message: 'Invalid Credentials' });
     }
@@ -81,13 +83,14 @@ exports.login = async (req, res) => {
     }
 
     // 3. Generate JWT Token
-    const payload = { user: { id: user.id, role: user.role } };
+    const userId = String(user._id);
+    const payload = { user: { id: userId, role: user.role } };
     const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '5h' });
 
     res.json({
       token,
       user: {
-        id: user.id,
+        id: userId,
         name: user.name,
         email: user.email,
         role: user.role
